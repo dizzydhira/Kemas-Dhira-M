@@ -1,0 +1,7 @@
+{
+  "name": "Ara Studio Suite v9.0",
+  "description": "An AI-powered photo studio with two modes. 'Persona Studio' allows users to change poses, backgrounds, and outfits for people. 'Product Studio' enables users to create stunning promotional shots for products with various creative concepts.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
