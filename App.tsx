@@ -1,3 +1,4 @@
+
 import React, { useReducer, useEffect, useRef } from 'react';
 import { ControlPanel } from './components/ControlPanel';
 import { ResultPanel } from './components/ResultPanel';
@@ -96,6 +97,7 @@ type AppAction =
     | { type: 'APPLY_EDIT_SUCCESS'; payload: { newImage: string; message: Message } }
     | { type: 'APPLY_EDIT_FAILURE'; payload: Message }
     | { type: 'RESET_OPTIONS' }
+    | { type: 'HIDE_HISTORY_IMAGE'; payload: string }
     // Group Mode Actions
     | { type: 'SET_GROUP_MODE'; payload: boolean }
     | { type: 'ADD_GROUP_MEMBER' }
@@ -272,7 +274,7 @@ const appReducer = (state: AppState, action: AppAction): AppState => {
                 ...state,
                 isLoading: false,
                 generatedImages: action.payload.images,
-                history: [...action.payload.images, ...state.history].slice(0, 3),
+                history: [...action.payload.images, ...state.history].slice(0, 10),
                 message: action.payload.message,
             };
         case 'GENERATION_FAILURE':
@@ -286,7 +288,7 @@ const appReducer = (state: AppState, action: AppAction): AppState => {
             return { ...state, isApplyingEdit: true, message: action.payload };
         case 'APPLY_EDIT_SUCCESS': {
             const newGeneratedImages = state.generatedImages.map(img => img === state.editingImage ? action.payload.newImage : img);
-            const newHistory = [action.payload.newImage, ...state.history].slice(0, 3);
+            const newHistory = [action.payload.newImage, ...state.history].slice(0, 10);
             return {
                 ...state,
                 isApplyingEdit: false,
@@ -333,6 +335,12 @@ const appReducer = (state: AppState, action: AppAction): AppState => {
                 message: { text: 'Semua opsi kreatif telah berhasil direset.', type: 'info' },
             };
         
+        case 'HIDE_HISTORY_IMAGE':
+            return {
+                ...state,
+                history: state.history.filter(img => img !== action.payload)
+            };
+
         // --- GROUP MODE REDUCERS ---
         case 'SET_GROUP_MODE': {
             const isNowGroupMode = action.payload;
@@ -756,13 +764,15 @@ const App: React.FC = () => {
                 : null;
 
 
-            const baseParams: Omit<GenerateImageParams, 'autoPlan'> = {
+            const baseParams: Omit<GenerateImageParams, 'autoPlan' | 'isVariation' | 'variationIndex'> = {
                 appMode, mainImagePart, faceFocusImagePart, outfitImagePart1, outfitImagePart2, referenceImage1Part,
                 referenceImage2Part, selectedModels, selectedBackgrounds, customBackground, additionalOptions,
                 selectedAngles, selectedAspectRatio, reference1Modes, reference1Detail, reference2Modes,
-                reference2Detail, chestProfile, isAutoModeOn, isOutfitStay, isChangingOutfit,
+                reference2Detail, chestProfile, isOutfitStay, isChangingOutfit,
                 isGroupMode, groupMembers: groupMemberParts, groupTheme, interactivePose,
                 isCompositionLocked, compositionLockerData: lockerDataForApi,
+                // FIX: Added missing isAutoModeOn property
+                isAutoModeOn,
             };
 
             if (isAutoModeOn) {
@@ -798,25 +808,40 @@ const App: React.FC = () => {
                 }
 
             } else {
-                // MANUAL MODE - SINGLE IMAGE FLOW
-                 const hasChanges = selectedModels.length > 0 || selectedBackgrounds.length > 0 || selectedAngles.length > 0 ||
+                // MANUAL MODE - SINGLE OR MULTI-IMAGE FLOW
+                const hasChanges = selectedModels.length > 0 || selectedBackgrounds.length > 0 || selectedAngles.length > 0 ||
                     selectedAspectRatio !== '' || (appMode === 'persona' && (isChangingOutfit || isOutfitStay || faceFocusImage !== null)) ||
                     (referenceImage1 !== null && reference1Modes.length > 0) || (referenceImage2 !== null && reference2Modes.length > 0) ||
                     additionalOptions.trim() !== '' || (appMode === 'persona' && chestProfile !== 'off') ||
                     (isGroupMode && (groupMembers.some(m => m.image) || groupTheme || interactivePose)) ||
                     isCompositionLocked;
 
-                if (!hasChanges && mainImage) {
+                if (!hasChanges && mainImage && numberOfImages === 1) {
                     dispatch({ type: 'GENERATION_SUCCESS', payload: { images: [mainImage], message: { text: 'Menampilkan gambar asli karena tidak ada perubahan yang dipilih.', type: 'info' } } });
                     return;
                 }
                 
-                const imageB64 = await generateImageWithGemini({ ...baseParams, autoPlan: '' });
-                if (imageB64) {
-                    const newImage = `data:image/png;base64,${imageB64}`;
-                     dispatch({ type: 'GENERATION_SUCCESS', payload: { images: [newImage], message: { text: 'Gambar berhasil digenerate!', type: 'success' } } });
+                setState({ message: { text: `Meng-generate ${numberOfImages} ${numberOfImages > 1 ? 'variasi' : 'gambar'}...`, type: 'info' } });
+
+                const imagePromises = Array.from({ length: numberOfImages }).map((_, index) =>
+                    generateImageWithGemini({
+                        ...baseParams,
+                        autoPlan: '',
+                        isVariation: numberOfImages > 1,
+                        variationIndex: index + 1
+                    })
+                );
+
+                const imageResults = await Promise.all(imagePromises);
+                const successfulImages = imageResults.filter((b64): b64 is string => b64 !== null).map(b64 => `data:image/png;base64,${b64}`);
+                
+                if (successfulImages.length > 0) {
+                    const successMessage = numberOfImages > 1
+                        ? `${successfulImages.length} dari ${numberOfImages} gambar berhasil digenerate!`
+                        : 'Gambar berhasil digenerate!';
+                    dispatch({ type: 'GENERATION_SUCCESS', payload: { images: successfulImages, message: { text: successMessage, type: 'success' } } });
                 } else {
-                    throw new Error('Gambar tidak ditemukan dalam respons API.');
+                    throw new Error('Tidak ada gambar yang berhasil digenerate.');
                 }
             }
         } catch (error) {
@@ -940,6 +965,10 @@ const App: React.FC = () => {
         dispatch({ type: 'RESET_ANIMATION' });
     };
 
+    const handleHideHistoryImage = (imageUrl: string) => {
+        dispatch({ type: 'HIDE_HISTORY_IMAGE', payload: imageUrl });
+    };
+
     return (
         <div className="text-gray-800 min-h-screen flex justify-center py-8">
             {message && <MessageBox message={message.text} type={message.type} />}
@@ -1031,6 +1060,7 @@ const App: React.FC = () => {
                     history={history}
                     onImageClick={(val) => setState({ previewImage: val })}
                     onDownload={handleDownload}
+                    onHide={handleHideHistoryImage}
                 />
 
                 <div className="mt-8">

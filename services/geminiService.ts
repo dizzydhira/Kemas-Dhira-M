@@ -1,3 +1,4 @@
+
 import { GoogleGenAI, Modality, Part, Type } from "@google/genai";
 import { MODELS, BACKGROUND_OPTIONS, ANGLES, PRODUCT_CONCEPTS } from '../constants';
 
@@ -50,6 +51,8 @@ export interface GenerateImageParams {
     isOutfitStay: boolean;
     isChangingOutfit: boolean;
     autoPlan?: string;
+    isVariation?: boolean;
+    variationIndex?: number;
     // Group Mode Params
     isGroupMode: boolean;
     groupMembers: GroupMember[];
@@ -230,7 +233,7 @@ const buildReferenceInstruction = (modes: string[], detail: string): string => {
                 instructions.push('Use this reference image as the primary inspiration for the background location.');
                 break;
             case 'pose':
-                instructions.push("Use the person in this reference image as the exclusive reference for the main subject's body pose and posture.");
+                instructions.push("**POSE REPLICATION (CRITICAL COMMAND):** Your primary task is to precisely replicate the body pose, posture, and positioning of the person in this reference image onto the main subject from the source image. You MUST DISCARD the main subject's original pose entirely. The final pose MUST be an exact match to this reference.");
                 break;
             case 'composition':
                 instructions.push("Analyze the overall layout and framing of this reference image. The final generated image must replicate this composition, including subject placement within the frame.");
@@ -814,11 +817,7 @@ const faceFocusInstruction = `-   **Role:** HIGHEST PRIORITY BLUEPRINT FOR IDENT
 -   **CRITICAL (DO NOT IGNORE):** You **MUST COMPLETELY DISREGARD AND IGNORE** the face, head, and hair of the person in the 'PRIMARY SUBJECT' source image. That image is ONLY for body pose and original clothing reference. The identity MUST come exclusively from this Face Focus image.`;
 
 const outfitChangeInstruction = `
--   **Role:** These images are **strictly and exclusively references** for the new outfit. Their only purpose is to provide the clothing.
--   **Goal:** Your primary task is to **transplant the complete outfit** from these reference image(s) onto the main subject.
--   **Multi-Image Logic (IMPORTANT):**
-    -   If the two provided images show the **same outfit from different angles** (e.g., front and back view), you **MUST** synthesize information from both views to build a complete 3D understanding of the garment before applying it to the subject.
-    -   If the two provided images show **different, separate clothing items** (e.g., one image of a shirt, another of pants), you **MUST** intelligently **combine these items into a single, coherent outfit** on the subject.
+-   **Role:** WARDROBE ONLY. These images are **strictly and exclusively references** for the new outfit. Their only purpose is to provide the clothing.
 -   **ZERO TOLERANCE POLICY for 'Bleeding' (ABSOLUTELY CRITICAL):** You are **absolutely forbidden** from copying, imitating, or being influenced by ANY element from the outfit reference photo OTHER THAN THE CLOTHING ITSELF. The final generated image **MUST NOT** resemble the reference photo's scene in any way. It **MUST** be a completely new and unique scene. Specifically, you **MUST IGNORE and DISCARD** the following from the outfit reference photo(s):
     -   The original **background**.
     -   The original **person/model**, including their face, hair, body shape, and skin tone.
@@ -826,12 +825,12 @@ const outfitChangeInstruction = `
     -   The original **photographic style**, including lighting, color grading, shadows, grain, and camera angle.
     -   Any **text, logos, watermarks, numbers, or props** that are not physically part of the clothing's design.
     -   **Failure to comply with this zero-tolerance policy will result in an unacceptable output.**
--   **Garment Analysis (Mandatory):** Before generating, perform a detailed analysis of the outfit. Faithfully replicate the garment, paying close attention to:
-    -   **Fabric & Texture:** Replicate the material's texture, sheen, and drape (e.g., denim, silk, cotton).
-    -   **Fit & Silhouette:** Accurately reproduce the garment's fit (e.g., loose, tight, oversized).
-    -   **Cut & Style:** Preserve the exact cut, including neckline, sleeve length, and hemline.
-    -   **Color & Pattern:** Match the colors and any patterns, prints, or graphics exactly.
-    -   **Details:** Replicate all details like buttons, zippers, seams, and pockets.`;
+-   **Task: Transplant Outfit**
+    1.  **Analyze Garment (Mandatory):** Perform a detailed analysis of the outfit. Faithfully replicate the garment, paying close attention to Fabric & Texture, Fit & Silhouette, Cut & Style, Color & Pattern, and all Details (buttons, zippers, etc.).
+    2.  **Synthesize (if applicable):** If two images show the same outfit from different angles, synthesize a 3D understanding. If they show different items, combine them into a single, coherent outfit.
+    3.  **Apply to Subject:** Transplant the complete, analyzed outfit onto the main subject.
+-   **FINAL VERIFICATION CHECK (MANDATORY):** Before outputting, you MUST verify: "Does the person in my final image perfectly match the identity from the 'PRIMARY SUBJECT' and 'FACE FOCUS' assets? Is the scene and style completely different from this 'WARDROBE' reference?" If not, you have failed the ZERO TOLERANCE policy and must regenerate.
+`;
 
 const lightingInstruction = `
 - **Lighting & Blending (CRITICAL):** The lighting on the subject (highlights, shadows, ambient light) MUST realistically match the lighting conditions of the new background. Ensure the subject is seamlessly blended into the environment. Cast natural shadows from the subject onto the ground or surrounding surfaces.`;
@@ -858,7 +857,8 @@ const buildManualModePayload = (params: GenerateImageParams): { parts: Part[], t
         selectedAngles, reference1Modes, reference1Detail, reference2Modes, reference2Detail,
         chestProfile, isOutfitStay, isChangingOutfit,
         isGroupMode, groupMembers, groupTheme, interactivePose,
-        isCompositionLocked, compositionLockerData
+        isCompositionLocked, compositionLockerData,
+        isVariation, variationIndex,
     } = params;
 
     const parts: Part[] = [];
@@ -1081,6 +1081,10 @@ The user has provided the following assets. Their specific roles are defined bel
         parts.push({ text: `--- END OF MANIFEST ---` });
         
         let creativeDirections = '';
+        
+        if (isVariation) {
+            creativeDirections += `**- VARIATION DIRECTIVE:** This is variation #${variationIndex}. While adhering to all other instructions, introduce a subtle but noticeable creative difference from other potential variations (e.g., a slight change in camera angle, subject's expression, or lighting detail).\n`;
+        }
         
         if (finalPoseInstructions.length > 0) {
             const directiveTitle = isProductMode ? 'CONCEPT & STAGING DIRECTIVE' : 'POSE DIRECTIVE';

@@ -90,7 +90,7 @@ interface ControlPanelProps {
 }
 
 const Section: React.FC<{ title: string; children: React.ReactNode; bgColor: string; titleColor: string; titleBgColor: string; isLoading: boolean; }> = ({ title, children, bgColor, titleColor, titleBgColor, isLoading }) => (
-    <div className={`space-y-4 rounded-xl p-4 transition-all duration-500 ${isLoading ? 'section-loading-active' : bgColor}`}>
+    <div className={`space-y-4 rounded-xl p-4 transition-all duration-500 ${bgColor} ${isLoading ? 'section-loading-active' : ''}`}>
         <h3 className={`text-lg font-semibold rounded-md p-2 ${titleColor} ${titleBgColor}`}>{title}</h3>
         {children}
     </div>
@@ -1013,7 +1013,6 @@ export const ControlPanel: React.FC<ControlPanelProps> = (props) => {
                                         <button
                                             key={num}
                                             onClick={() => onNumberOfImagesChange(num)}
-                                            disabled={num > 1 && !isAutoModeOn}
                                             className={`w-10 h-10 rounded-lg text-sm font-bold transition-colors ${numberOfImages === num ? 'bg-purple-600 text-white ring-2 ring-purple-600' : 'bg-white hover:bg-purple-100/50 border'} disabled:opacity-50 disabled:cursor-not-allowed`}
                                         >
                                             {num}
@@ -1051,7 +1050,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = (props) => {
                             disabled={isLoading || !mainImage}
                             className="flex-3 w-3/4 bg-green-600 text-white font-bold py-3 px-4 rounded-xl shadow-lg hover:bg-green-700 transition-all duration-300 disabled:bg-gray-400 disabled:cursor-not-allowed focus:outline-none"
                         >
-                            {isLoading ? 'Sedang Memproses...' : `Generate ${isAutoModeOn && numberOfImages > 1 ? `${numberOfImages} Foto` : 'Foto'}`}
+                            {isLoading ? 'Sedang Memproses...' : `Generate ${numberOfImages > 1 ? `${numberOfImages} Foto` : 'Foto'}`}
                         </button>
                     </div>
                 </div>
